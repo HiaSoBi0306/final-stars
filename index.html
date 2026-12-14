@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#050817">
-<title>FINAL STARS - HEX STAGE SELECT v1.6.8</title>
-<meta name="application-version" content="1.6.8">
+<title>FINAL STARS - HEX STAGE SELECT v1.6.9</title>
+<meta name="application-version" content="1.6.9">
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#030611;color:#eaf6ff;font-family:system-ui,-apple-system,sans-serif;touch-action:none;user-select:none}
 #game{display:block;width:100vw;height:100dvh;touch-action:none}
@@ -66,7 +66,7 @@
 <canvas id="game"></canvas>
 <div id="hud"><div>SCORE <span id="score">000000</span><br><span id="lives">♥ ♥ ♥</span><br><span id="power">POWER Lv.1</span><br><span id="bombCount">BOMB ×1</span><br><span id="coinCount">⭐ 000000 ST</span><br><span id="coinPickupCount">COINS 000000</span><br><span id="stageLabel">ROUND 1 / 3 · STAGE 1 / 7</span></div><div>FINAL STARS<br>ARCADE BATTLE</div></div>
 <div id="bossUI"><div id="bossName">DREADNOUGHT CLASS / MAIN CORE</div><div id="bossTrack"><div id="bossFill"></div></div></div>
-<button id="sound">♪ SOUND ON</button><button id="autoDodge">AUTO PILOT ON</button><button id="autoCollect" aria-pressed="true">AUTO COLLECT ON</button><button id="invincible" aria-pressed="false">INVINCIBLE OFF</button><div id="versionBadge">FINAL STARS v1.6.8</div>
+<button id="sound">♪ SOUND ON</button><button id="autoDodge">AUTO PILOT ON</button><button id="autoCollect" aria-pressed="true">AUTO COLLECT ON</button><button id="invincible" aria-pressed="false">INVINCIBLE OFF</button><div id="versionBadge">FINAL STARS v1.6.9</div>
 <div id="message">FINAL STARS</div><button id="nextStageBtn" type="button">NEXT STAGE ▶</button>
 <div id="pad" aria-label="十字ボタン">
 <button class="dir" id="up" data-dir="up">▲</button><button class="dir" id="left" data-dir="left">◀</button><button class="dir" id="center">MOVE</button><button class="dir" id="right" data-dir="right">▶</button><button class="dir" id="down" data-dir="down">▼</button>
@@ -163,7 +163,7 @@ function dropStarCoins(x,y,count=1,bossDrop=false){
   starCoins.push({x,y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed-rand(25,95),size,value:values[size],life:bossDrop?22:14,glow:bossDrop,rot:rand(0,Math.PI*2),spin:rand(3.5,8)*(Math.random()<.5?-1:1)});
  }
 }
-let player={x:100,y:200,inv:0,power:1},shots=[],enemyShots=[],enemies=[],items=[],particles=[],stars=[],touch=null,dirs={up:false,down:false,left:false,right:false},fireHeld=false,autoFire=true,autoDodge=true,bombs=1,missiles=0,missileShots=[],fireClock=0,bossClock=0,bgmTimer=null,bgmStep=0,audio=null,soundOn=true,bonusTimer=0,stageClear=false;
+let player={x:100,y:200,inv:0,power:1},shots=[],enemyShots=[],enemies=[],items=[],particles=[],stars=[],touch=null,dirs={up:false,down:false,left:false,right:false},fireHeld=false,autoFire=true,autoDodge=true,bombs=1,missiles=0,missileShots=[],missileAutoClock=0,fireClock=0,bossClock=0,bgmTimer=null,bgmStep=0,audio=null,soundOn=true,bonusTimer=0,stageClear=false;
 const rand=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 try{const savedHearts=localStorage.getItem('finalStarsHearts');if(savedHearts!==null)lives=clamp(Number(savedHearts)||0,0,20);}catch(e){}
 
@@ -186,14 +186,16 @@ function useBomb(){
  for(let i=0;i<9;i++)particles.push({x:bx,y:by,vx:Math.cos(i*Math.PI*2/9)*230,vy:Math.sin(i*Math.PI*2/9)*230,life:.65,size:9,h:45});
  tone(95,.55,'sawtooth',.09,-55);noise(.4,.12);message('STAR BOMB!',700);
 }
-$('missile').addEventListener('click',()=>{
- if(missiles<=0||dead)return;
+function launchHomingMissile(){
+ if(missiles<=0||dead||stageWon)return false;
  missiles--; $('missile').textContent='MISSILE ×'+missiles;
  let target=boss||enemies.filter(e=>e.x>player.x).sort((a,b)=>Math.hypot(a.x-player.x,a.y-player.y)-Math.hypot(b.x-player.x,b.y-player.y))[0];
- if(!target){message('NO TARGET',500);missiles++;$('missile').textContent='MISSILE ×'+missiles;return;}
- missileShots.push({x:player.x+18,y:player.y,target,speed:430,life:4});
- tone(260,.16,'sawtooth',.04,500);message('HOMING MISSILE!',600);
-});
+ if(!target)return false;
+ missiles--; $('missile').textContent='MISSILE ×'+missiles;
+ missileShots.push({x:player.x+18,y:player.y,target,speed:430,life:5,damage:70});
+ tone(260,.16,'sawtooth',.04,500);return true;
+}
+$('missile').addEventListener('click',()=>{if(launchHomingMissile())message('HOMING MISSILE!',600);});
 $('bomb').addEventListener('click',useBomb);
 
 function message(t,ms=1600){$('message').textContent=t;$('message').style.display='block';clearTimeout(message.timer);message.timer=setTimeout(()=>$('message').style.display='none',ms);}
@@ -247,23 +249,27 @@ function bossVolley(){
  tone(135,.1,'sawtooth',.03);
 }
 function defeatBoss(){
- // Guard against multiple hits in the same frame.
- if(!boss||bossDefeated)return;
- const x=boss.x,y=boss.y;boss=null;$('bossUI').style.display='none';
- // Bosses scatter a shower of mixed-size star coins; small coins are most common.
- dropStarCoins(x,y,70+stage*10+(round-1)*20,true);const guaranteedBossValue=stage===7?5000:1000;starCoins.push({x:x-30,y:y,vx:rand(-90,90),vy:-145,size:stage===7?7:6,value:guaranteedBossValue,life:24,glow:true,rot:0,spin:6});bossLootTimer=22;
- score+=3000;saveScore();bonusTimer=2.8;bossDefeated=true;
- // A last enemy bullet must not set GAME OVER during the clear sequence.
- enemyShots=[];enemies=[];player.inv=Math.max(player.inv,4.2);
- dead=false;stageClear=true;
- for(let i=0;i<12;i++)setTimeout(()=>explosion(x+rand(-100,100),y+rand(-75,75),20,1.2),i*85);
- message('BOSS DEFEATED!\nCOLLECT THE STARS!',2400);$('nextStageBtn').style.display='none';
- [523,659,784,1047,1318].forEach((f,i)=>setTimeout(()=>tone(f,.42,'triangle',.06),i*145));
- stageWon=true;stageTransitionLock=false;stageTransition=22;stageTransitionUntil=performance.now()+22000;stageBossMusic=false;switchMusic('normal');if(stage>=1&&stage<=7&&!clearedStages.includes(stage)){clearedStages.push(stage);saveHexProgress();}updateStageMap();$('nextStageBtn').textContent='NEXT STAGE ▶';$('nextStageBtn').style.display='none';$('nextStageBtn').style.zIndex='30';
- // Keep the battle frozen for the entire 22-second loot window. The timeout and
- // animation-frame deadline are deliberately independent Safari-safe fallbacks.
+ // Idempotent: boss may receive several hits in the same animation frame.
+ if(bossDefeated||!boss)return;
+ const defeated=boss;const x=Number(defeated.x)||W*.72,y=Number(defeated.y)||H*.5;
+ bossDefeated=true;boss=null;$('bossUI').style.display='none';
+ // Enter loot state before any audio/particle work so a cosmetic exception
+ // can never prevent the reward shower from being created.
+ stageWon=true;stageClear=true;stageTransitionLock=false;dead=false;
+ bossLootTimer=22;stageTransition=22;stageTransitionUntil=performance.now()+22000;
+ enemyShots=[];enemies=[];missileShots=[];player.inv=Math.max(player.inv||0,4.2);
+ try{dropStarCoins(x,y,Math.min(110,70+stage*10+(round-1)*20),true);}catch(err){}
+ try{const guaranteedBossValue=stage===7?5000:1000;starCoins.push({x:x-30,y,vx:rand(-90,90),vy:-145,size:stage===7?7:6,value:guaranteedBossValue,life:24,glow:true,rot:0,spin:6});}catch(err){}
+ score+=3000;try{saveScore();}catch(err){}bonusTimer=2.8;stageBossMusic=false;
+ try{switchMusic('normal');}catch(err){}
+ try{if(stage>=1&&stage<=7&&!clearedStages.includes(stage)){clearedStages.push(stage);saveHexProgress();}updateStageMap();}catch(err){}
+ $('nextStageBtn').style.display='none';$('nextStageBtn').style.zIndex='30';
  if(stageTransitionTimer!==null)clearTimeout(stageTransitionTimer);
- stageTransitionTimer=setTimeout(()=>{bossLootTimer=0;completeStageTransition();},22000);
+ stageTransitionTimer=setTimeout(()=>{if(stageWon&&bossLootTimer<=0)completeStageTransition();},22500);
+ try{message('BOSS DEFEATED!\nCOLLECT THE STARS!',2400);}catch(err){}
+ // Cosmetic effects are deliberately isolated from reward/state progression.
+ for(let i=0;i<8;i++)setTimeout(()=>{try{explosion(x+rand(-90,90),y+rand(-65,65),10,.7);}catch(err){}},i*90);
+ try{[523,659,784,1047,1318].forEach((f,i)=>setTimeout(()=>{try{tone(f,.28,'triangle',.045);}catch(err){}},i*120));}catch(err){}
 }
 function completeStageTransition(){
  if(!stageWon||stageTransitionLock||bossLootTimer>0)return;
@@ -412,6 +418,7 @@ function update(dt){
  }
  player.x=clamp(player.x,22,W*.78);player.y=clamp(player.y,30,H-30);
  fireClock-=dt;if(fireClock<=0&&(autoFire||fireHeld||autoDodge)){fire();fireClock=player.power>=5?.075:player.power>=4?.095:player.power>=3?.12:player.power===2?.16:.2;}
+ missileAutoClock=Math.max(0,missileAutoClock-dt);if(autoDodge&&missiles>0&&missileAutoClock<=0&&(boss||enemies.length)){if(launchHomingMissile())missileAutoClock=1.8;}
  // Each stage lasts about 95 seconds before its boss arrives.
  enemySpawnClock-=dt;
  if(stageClock>5&&stageClock<88&&enemySpawnClock<=0){spawnEnemy();enemySpawnClock=Math.max(.30,1.65-stage*.16-(round-1)*.22);}
@@ -419,9 +426,9 @@ function update(dt){
  shots.forEach(s=>{s.x+=s.vx*dt;s.y+=s.vy*dt;});
  missileShots.forEach(m=>{
    m.life-=dt;
-   if(!m.target||m.target.hp<=0){m.target=boss||enemies.filter(e=>e.x>player.x).sort((a,b)=>Math.hypot(a.x-m.x,a.y-m.y)-Math.hypot(b.x-m.x,b.y-m.y))[0];}
+   if(!m.target||m.target.hp<=0||(!boss&& !enemies.includes(m.target))){m.target=boss||enemies.filter(e=>e.x>player.x).sort((a,b)=>Math.hypot(a.x-m.x,a.y-m.y)-Math.hypot(b.x-m.x,b.y-m.y))[0]||null;}
    if(m.target){const dx=m.target.x-m.x,dy=m.target.y-m.y,d=Math.hypot(dx,dy)||1;m.x+=dx/d*m.speed*dt;m.y+=dy/d*m.speed*dt;
-     if(d<Math.max(26,(m.target.hitRadius||m.target.w*.22))){m.target.hp-=55;explosion(m.x,m.y,10,.6);m.life=0;if(m.target===boss&&boss.hp<=0)defeatBoss();}
+     if(d<Math.max(26,(m.target.hitRadius||m.target.w*.22))){m.target.hp-=m.damage||70;explosion(m.x,m.y,7,.45);m.life=0;if(m.target===boss&&boss.hp<=0)defeatBoss();}
    }else m.life=0;
  });
  missileShots=missileShots.filter(m=>m.life>0&&m.x<W+80&&m.y>-50&&m.y<H+50);
@@ -472,7 +479,7 @@ shots.forEach(s=>{ctx.fillStyle='#8ffaff';ctx.shadowBlur=12;ctx.shadowColor='#31
 enemies.forEach(e=>{const img=enemyImages[e.type||0];if(img&&img.complete&&img.naturalWidth){const h=62*(e.scale||1),w=h*(img.naturalWidth/img.naturalHeight);ctx.save();ctx.shadowBlur=12;ctx.shadowColor='#49dfff';ctx.drawImage(img,e.x-w/2,e.y-h/2,w,h);ctx.restore();}else{ctx.fillStyle='#ff9a4d';ctx.beginPath();ctx.moveTo(e.x+13,e.y);ctx.lineTo(e.x-10,e.y-9);ctx.lineTo(e.x-5,e.y);ctx.lineTo(e.x-10,e.y+9);ctx.fill();}});
 enemyShots.forEach(s=>{if(s.laser){ctx.save();ctx.strokeStyle='#22eaff';ctx.lineWidth=7;ctx.shadowBlur=22;ctx.shadowColor='#00cfff';ctx.beginPath();ctx.moveTo(s.x-13,s.y);ctx.lineTo(s.x+13,s.y);ctx.stroke();ctx.strokeStyle='#fff7b0';ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(s.x-11,s.y);ctx.lineTo(s.x+11,s.y);ctx.stroke();ctx.restore();}else{ctx.fillStyle='#ff5a9d';ctx.shadowBlur=13;ctx.shadowColor='#ff2f72';ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,Math.PI*2);ctx.fill();}});ctx.shadowBlur=0;
 starCoins.forEach(c=>{ctx.save();ctx.globalAlpha=Math.min(1,c.life<2?c.life/2:1);ctx.translate(c.x,c.y);ctx.rotate(c.rot||0);ctx.scale(Math.max(.14,Math.abs(Math.cos(c.rot||0))),1);ctx.font='bold '+([0,14,17,20,23,26,30,35][c.size])+'px system-ui, Apple Color Emoji, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.shadowBlur=c.glow?17:7;ctx.shadowColor='#ffd84a';ctx.fillText('⭐',0,0);ctx.restore();});
-items.forEach(it=>{const isBomb=it.type==='bomb';ctx.fillStyle=isBomb?'#ffc85c':'#68ffad';ctx.shadowBlur=16;ctx.shadowColor=isBomb?'#ff9d27':'#4dffad';ctx.beginPath();ctx.arc(it.x,it.y,12,0,Math.PI*2);ctx.fill();ctx.fillStyle=isBomb?'#5a2600':'#063b2b';ctx.font='bold 15px system-ui';ctx.textAlign='center';ctx.fillText(isBomb?'B':'P',it.x,it.y+5);});ctx.shadowBlur=0;
+items.forEach(it=>{const isBomb=it.type==='bomb',isMissile=it.type==='missile';ctx.fillStyle=isBomb?'#ffc85c':isMissile?'#ff9b55':'#68ffad';ctx.shadowBlur=16;ctx.shadowColor=isBomb?'#ff9d27':isMissile?'#ff642d':'#4dffad';ctx.beginPath();ctx.arc(it.x,it.y,12,0,Math.PI*2);ctx.fill();ctx.fillStyle=isBomb?'#5a2600':isMissile?'#4a1600':'#063b2b';ctx.font='bold 15px system-ui';ctx.textAlign='center';ctx.fillText(isBomb?'B':isMissile?'M':'P',it.x,it.y+5);});ctx.shadowBlur=0;
 drawBoss();if(player.inv<=0||Math.floor(performance.now()/90)%2===0)drawShip();
 particles.forEach(p=>{ctx.globalAlpha=clamp(p.life,0,1);ctx.fillStyle=`hsl(${p.h},100%,65%)`;ctx.shadowBlur=12;ctx.shadowColor=ctx.fillStyle;ctx.beginPath();ctx.arc(p.x,p.y,p.size,0,Math.PI*2);ctx.fill();});ctx.globalAlpha=1;ctx.shadowBlur=0;
 if(stageWon&&bossLootTimer>0){ctx.save();ctx.font='bold 22px system-ui';ctx.textAlign='center';ctx.fillStyle='#ffe77a';ctx.shadowBlur=16;ctx.shadowColor='#ffae28';ctx.fillText('STAR COLLECTION  '+Math.ceil(bossLootTimer)+'s',W*.5,Math.max(54,H*.13));ctx.restore();}if(bonusTimer>0){ctx.font='bold 27px system-ui';ctx.textAlign='center';ctx.fillStyle='#ffe66d';ctx.shadowBlur=15;ctx.shadowColor='#ff8a32';ctx.fillText('+3000',W*.5,H*.24);ctx.shadowBlur=0;}}
