@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#050817">
-<title>FINAL STARS - HEX STAGE SELECT v1.6.7</title>
-<meta name="application-version" content="1.6.6">
+<title>FINAL STARS - HEX STAGE SELECT v1.6.8</title>
+<meta name="application-version" content="1.6.8">
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#030611;color:#eaf6ff;font-family:system-ui,-apple-system,sans-serif;touch-action:none;user-select:none}
 #game{display:block;width:100vw;height:100dvh;touch-action:none}
@@ -66,7 +66,7 @@
 <canvas id="game"></canvas>
 <div id="hud"><div>SCORE <span id="score">000000</span><br><span id="lives">♥ ♥ ♥</span><br><span id="power">POWER Lv.1</span><br><span id="bombCount">BOMB ×1</span><br><span id="coinCount">⭐ 000000 ST</span><br><span id="coinPickupCount">COINS 000000</span><br><span id="stageLabel">ROUND 1 / 3 · STAGE 1 / 7</span></div><div>FINAL STARS<br>ARCADE BATTLE</div></div>
 <div id="bossUI"><div id="bossName">DREADNOUGHT CLASS / MAIN CORE</div><div id="bossTrack"><div id="bossFill"></div></div></div>
-<button id="sound">♪ SOUND ON</button><button id="autoDodge">AUTO PILOT ON</button><button id="autoCollect" aria-pressed="true">AUTO COLLECT ON</button><button id="invincible" aria-pressed="false">INVINCIBLE OFF</button><div id="versionBadge">FINAL STARS v1.6.7</div>
+<button id="sound">♪ SOUND ON</button><button id="autoDodge">AUTO PILOT ON</button><button id="autoCollect" aria-pressed="true">AUTO COLLECT ON</button><button id="invincible" aria-pressed="false">INVINCIBLE OFF</button><div id="versionBadge">FINAL STARS v1.6.8</div>
 <div id="message">FINAL STARS</div><button id="nextStageBtn" type="button">NEXT STAGE ▶</button>
 <div id="pad" aria-label="十字ボタン">
 <button class="dir" id="up" data-dir="up">▲</button><button class="dir" id="left" data-dir="left">◀</button><button class="dir" id="center">MOVE</button><button class="dir" id="right" data-dir="right">▶</button><button class="dir" id="down" data-dir="down">▼</button>
@@ -259,22 +259,32 @@ function defeatBoss(){
  for(let i=0;i<12;i++)setTimeout(()=>explosion(x+rand(-100,100),y+rand(-75,75),20,1.2),i*85);
  message('BOSS DEFEATED!\nCOLLECT THE STARS!',2400);$('nextStageBtn').style.display='none';
  [523,659,784,1047,1318].forEach((f,i)=>setTimeout(()=>tone(f,.42,'triangle',.06),i*145));
- stageWon=true;stageTransitionLock=false;stageTransition=15.3;stageTransitionUntil=performance.now()+15300;stageBossMusic=false;switchMusic('normal');if(stage>=1&&stage<=7&&!clearedStages.includes(stage)){clearedStages.push(stage);saveHexProgress();}updateStageMap();$('nextStageBtn').textContent='STAGE SELECT ▶';$('nextStageBtn').style.display='block';$('nextStageBtn').style.zIndex='30';
- // Use an independent timer as the primary transition trigger. The animation loop
- // also checks the deadline as a fallback if the browser throttles timers.
+ stageWon=true;stageTransitionLock=false;stageTransition=22;stageTransitionUntil=performance.now()+22000;stageBossMusic=false;switchMusic('normal');if(stage>=1&&stage<=7&&!clearedStages.includes(stage)){clearedStages.push(stage);saveHexProgress();}updateStageMap();$('nextStageBtn').textContent='NEXT STAGE ▶';$('nextStageBtn').style.display='none';$('nextStageBtn').style.zIndex='30';
+ // Keep the battle frozen for the entire 22-second loot window. The timeout and
+ // animation-frame deadline are deliberately independent Safari-safe fallbacks.
  if(stageTransitionTimer!==null)clearTimeout(stageTransitionTimer);
- stageTransitionTimer=setTimeout(()=>{if(stageWon&&!stageTransitionLock)completeStageTransition();},15300);
+ stageTransitionTimer=setTimeout(()=>{bossLootTimer=0;completeStageTransition();},22000);
 }
 function completeStageTransition(){
- if(!stageWon||stageTransitionLock)return;
+ if(!stageWon||stageTransitionLock||bossLootTimer>0)return;
  stageTransitionLock=true;
  if(stageTransitionTimer!==null){clearTimeout(stageTransitionTimer);stageTransitionTimer=null;}
- if(stage===7&&round<3){round++;}
  stageWon=false;stageClear=false;stageTransition=0;stageTransitionUntil=0;
- stopBGM();showStageMap();stageTransitionLock=false;
+ stopBGM();
+ // Advance in stage order automatically after the loot window. Stage 7 has
+ // three rounds; after its final round, return to the map.
+ let next=0;
+ if(stage===7){if(round<3){round++;next=7;}}
+ else if(stage<7){next=stage+1;}
+ showStageMap();
+ if(next>0&&stageUnlocked(next)){
+   // The map remains the single source of truth for unlock checks and setup.
+   startStageFromMap(next);
+ }
+ stageTransitionLock=false;
 }
-$('nextStageBtn').addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(stageWon)completeStageTransition();},{passive:false});
-$('nextStageBtn').addEventListener('click',e=>{e.preventDefault();e.stopPropagation();if(stageWon)completeStageTransition();});
+$('nextStageBtn').addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(stageWon&&bossLootTimer<=0)completeStageTransition();},{passive:false});
+$('nextStageBtn').addEventListener('click',e=>{e.preventDefault();e.stopPropagation();if(stageWon&&bossLootTimer<=0)completeStageTransition();});
 function nextStage(){
  // Kept as a compatibility wrapper for any existing internal caller.
  if(!stageWon){stageWon=true;stageClear=true;}
@@ -466,11 +476,11 @@ items.forEach(it=>{const isBomb=it.type==='bomb';ctx.fillStyle=isBomb?'#ffc85c':
 drawBoss();if(player.inv<=0||Math.floor(performance.now()/90)%2===0)drawShip();
 particles.forEach(p=>{ctx.globalAlpha=clamp(p.life,0,1);ctx.fillStyle=`hsl(${p.h},100%,65%)`;ctx.shadowBlur=12;ctx.shadowColor=ctx.fillStyle;ctx.beginPath();ctx.arc(p.x,p.y,p.size,0,Math.PI*2);ctx.fill();});ctx.globalAlpha=1;ctx.shadowBlur=0;
 if(stageWon&&bossLootTimer>0){ctx.save();ctx.font='bold 22px system-ui';ctx.textAlign='center';ctx.fillStyle='#ffe77a';ctx.shadowBlur=16;ctx.shadowColor='#ffae28';ctx.fillText('STAR COLLECTION  '+Math.ceil(bossLootTimer)+'s',W*.5,Math.max(54,H*.13));ctx.restore();}if(bonusTimer>0){ctx.font='bold 27px system-ui';ctx.textAlign='center';ctx.fillStyle='#ffe66d';ctx.shadowBlur=15;ctx.shadowColor='#ff8a32';ctx.fillText('+3000',W*.5,H*.24);ctx.shadowBlur=0;}}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&stageWon&&stageTransitionUntil>0&&performance.now()>=stageTransitionUntil)completeStageTransition();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&stageWon&&stageTransitionUntil>0&&performance.now()>=stageTransitionUntil){bossLootTimer=0;completeStageTransition();}});
 function frame(t){const dt=Math.min(.05,(t-last)/1000||0);last=t;
  // Independent deadline is a second path in case setTimeout is throttled by Safari.
- if(stageWon && stageTransitionUntil>0 && performance.now()>=stageTransitionUntil){completeStageTransition();}
- if(!dead&&!stageWon&&!mapVisible)update(dt);else if(stageWon&&bossLootTimer>0&&!mapVisible)updateBossLoot(dt);
+ if(!dead&&!stageWon&&!mapVisible)update(dt);else if(stageWon&&bossLootTimer>0&&!mapVisible){updateBossLoot(dt);if(bossLootTimer<=0)completeStageTransition();}
+ if(stageWon && stageTransitionUntil>0 && performance.now()>=stageTransitionUntil){bossLootTimer=0;completeStageTransition();}
  draw();requestAnimationFrame(frame);}
 updateBombUI();saveScore();stageClock=5.1;enemySpawnClock=.35;$('stageLabel').textContent='ROUND 1 / 3 · STAGE A / 7';updateStarBalance();updateHeartsUI();message('SELECT YOUR PLANET',1400);showStageMap();requestAnimationFrame(frame);
 })();
